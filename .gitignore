@@ -1,0 +1,26 @@
+# 前端
+node_modules/
+dist/
+*.local
+
+# Rust
+src-tauri/target/
+src-tauri/gen/schemas/
+**/*.rs.bk
+
+# 本地数据库与备份（运行时生成）
+*.sqlite3
+*.sqlite3-*
+*.db
+*.db-wal
+*.db-shm
+backup/
+drafftink-library-keys/
+
+# 日志与系统
+*.log
+.DS_Store
+Thumbs.db
+.env
+.env.*
+!.env.example

@@ -1,0 +1,35 @@
+[package]
+name = "library-manager"
+version = "1.0.0"
+description = "基于可插拔识别层的图书借阅管理系统"
+license = "MIT"
+edition = "2021"
+rust-version = "1.77.2"
+
+[lib]
+name = "library_manager_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[features]
+default = ["barcode-keyboard"]
+barcode-keyboard = []
+barcode-camera = []
+nfc = ["dep:pcsc"]
+mock = []
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-log = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rusqlite = { version = "0.32", features = ["bundled"] }
+chrono = { version = "0.4", features = ["serde"] }
+uuid = { version = "1", features = ["v4"] }
+thiserror = "2"
+log = "0.4"
+
+# 仅 NFC 适配器启用；未开启时接口仍在，只是不注册实现
+pcsc = { version = "2", optional = true }

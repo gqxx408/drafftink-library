@@ -6,7 +6,7 @@ use crate::ident::resolver::{resolve, ResolvedSubject};
 use crate::ident::types::*;
 use crate::loan::session::BorrowSession;
 use crate::config::AppConfig;
-use rusqlite::Connection;
+use postgres::Client;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -14,14 +14,14 @@ use tauri::Emitter;
 
 /// 总线持有的共享状态：DB 连接、会话、去重缓存
 pub struct BusState {
-    pub db: Mutex<Connection>,
+    pub db: Mutex<Client>,
     pub session: Mutex<BorrowSession>,
     dedupe: Mutex<HashMap<(ReaderKind, String), Instant>>,
     config: Mutex<AppConfig>,
 }
 
 impl BusState {
-    pub fn new(db: Connection, config: AppConfig) -> Self {
+    pub fn new(db: Client, config: AppConfig) -> Self {
         Self {
             db: Mutex::new(db),
             session: Mutex::new(BorrowSession::new()),
@@ -41,8 +41,8 @@ impl BusState {
     /// 更新内存配置并持久化到 app_config 表（单写者，命令线程调用）
     pub fn update_config(&self, cfg: AppConfig) -> crate::error::AppResult<()> {
         {
-            let db = self.db.lock().map_err(|_| crate::error::AppError::DbBusy)?;
-            crate::config::save(&db, &cfg)?;
+            let mut db = self.db.lock().map_err(|_| crate::error::AppError::DbBusy)?;
+            crate::config::save(&mut *db, &cfg)?;
         }
         *self.config.lock().unwrap() = cfg;
         Ok(())
@@ -85,8 +85,8 @@ impl EventSink for TauriEventSink {
 
         // 2) 同步投递领域层：resolve → session.push → emit session-updated
         let resolved = {
-            let db = self.state.db.lock().map_err(|_| ReaderError::Publish("DB 锁中毒".into()))?;
-            resolve(&db, &e.raw_code, e.code_type_hint)
+            let mut db = self.state.db.lock().map_err(|_| ReaderError::Publish("DB 锁中毒".into()))?;
+            resolve(&mut *db, &e.raw_code, e.code_type_hint)
                 .map_err(|other| ReaderError::Publish(other.to_string()))?
         };
 
@@ -149,8 +149,7 @@ mod tests {
     use super::*;
 
     fn state_with_window(ms: u64) -> Arc<BusState> {
-        let c = Connection::open_in_memory().unwrap();
-        c.execute_batch(include_str!("../../migrations/v1__init.sql")).unwrap();
+        let c = crate::db::connect_test().expect("无法连接测试用 PostgreSQL");
         let mut cfg = AppConfig::default();
         cfg.reader.dedupe_window_ms = ms;
         Arc::new(BusState::new(c, cfg))

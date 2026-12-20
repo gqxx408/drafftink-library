@@ -1,6 +1,6 @@
 name: CI
 
-# 图书管理系统（Tauri 2 + Vue 3 + SQLite）release 验证
+# 图书管理系统（Tauri 2 + Vue 3 + PostgreSQL）release 验证
 on:
   push:
     branches: [main, master]
@@ -22,6 +22,23 @@ jobs:
     defaults:
       run:
         working-directory: src-tauri
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: myuser
+          POSTGRES_PASSWORD: mypassword
+          POSTGRES_DB: mydb
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U myuser -d mydb"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DATABASE_URL: "host=127.0.0.1 port=5432 user=myuser password=mypassword dbname=mydb"
+      TEST_DATABASE_URL: "host=127.0.0.1 port=5432 user=myuser password=mypassword dbname=mydb"
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -30,15 +47,16 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri -> src-tauri/target
-      - name: Install Tauri system deps
+      - name: Install Tauri + PG client deps
         run: |
           sudo apt-get update
           sudo apt-get install -y \
             libwebkit2gtk-4.1-dev build-essential curl wget file \
-            libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
+            libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev \
+            postgresql-client
       - name: Clippy (release, zero warnings)
         run: cargo clippy --release --all-targets -- -D warnings
-      - name: Test (release)
+      - name: Test (release, PG integration)
         run: cargo test --release
       - name: Build (release)
         run: cargo build --release

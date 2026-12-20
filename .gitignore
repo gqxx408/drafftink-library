@@ -21,6 +21,8 @@ drafftink-library-keys/
 *.log
 .DS_Store
 Thumbs.db
+# Windows 保留名误写文件（podman machine ssh 输出重定向产生）
+NUL
 .env
 .env.*
 !.env.example

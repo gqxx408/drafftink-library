@@ -53,7 +53,7 @@ pub fn switch_reader(state: State<'_, AppState>, kind: ReaderKind) -> AppResult<
         state.bus.update_config(cfg)?;
     }
     crate::repo::audit::append(
-        &state.bus.db.lock().unwrap(),
+        &mut *state.bus.db.lock().unwrap(),
         "SWITCH_READER",
         Some("READER"),
         None,

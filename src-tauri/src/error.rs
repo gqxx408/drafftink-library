@@ -119,19 +119,23 @@ impl Serialize for AppError {
     }
 }
 
-impl From<rusqlite::Error> for AppError {
-    fn from(e: rusqlite::Error) -> Self {
-        match e {
-            rusqlite::Error::SqliteFailure(ref err, _) => {
-                use rusqlite::ErrorCode;
-                match err.code {
-                    ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked => AppError::DbBusy,
-                    ErrorCode::ConstraintViolation => AppError::DbConstraint,
-                    _ => AppError::Db(e.to_string()),
-                }
+impl From<postgres::Error> for AppError {
+    fn from(e: postgres::Error) -> Self {
+        if let Some(code) = e.code() {
+            use postgres::error::SqlState;
+            match *code {
+                // 序列化失败 / 锁冲突
+                SqlState::T_R_SERIALIZATION_FAILURE
+                | SqlState::LOCK_NOT_AVAILABLE => return AppError::DbBusy,
+                // 唯一约束 / 外键 / 检查约束 / 非空
+                SqlState::UNIQUE_VIOLATION
+                | SqlState::FOREIGN_KEY_VIOLATION
+                | SqlState::CHECK_VIOLATION
+                | SqlState::NOT_NULL_VIOLATION => return AppError::DbConstraint,
+                _ => {}
             }
-            _ => AppError::Db(e.to_string()),
         }
+        AppError::Db(e.to_string())
     }
 }
 

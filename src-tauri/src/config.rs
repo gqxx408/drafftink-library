@@ -2,7 +2,8 @@
 //! 存于 app_config 表，单行 JSON；启动时读取，设置页通过 update_app_config 写入。
 
 use crate::error::{AppError, AppResult};
-use rusqlite::Connection;
+use crate::repo::NOW_EXPR;
+use postgres::GenericClient;
 use serde::{Deserialize, Serialize};
 
 pub const CONFIG_KEY: &str = "app";
@@ -66,19 +67,14 @@ impl Default for AppConfig {
 }
 
 /// 读取配置；若不存在则写入默认值并返回
-pub fn load_or_init(conn: &Connection) -> AppResult<AppConfig> {
-    let raw: Option<String> = match conn.query_row(
-        "SELECT value FROM app_config WHERE key = ?1",
-        [CONFIG_KEY],
-        |row| row.get(0),
-    ) {
-        Ok(v) => Some(v),
-        Err(rusqlite::Error::QueryReturnedNoRows) => None,
-        Err(e) => return Err(e.into()),
-    };
-
-    match raw {
-        Some(json) => {
+pub fn load_or_init<C: GenericClient + ?Sized>(conn: &mut C) -> AppResult<AppConfig> {
+    let row = conn.query_opt(
+        "SELECT value FROM app_config WHERE key = $1",
+        &[&CONFIG_KEY],
+    )?;
+    match row {
+        Some(r) => {
+            let json: String = r.get(0);
             let cfg: AppConfig = serde_json::from_str(&json)
                 .map_err(|e| AppError::Config(format!("配置 JSON 解析失败: {e}")))?;
             Ok(cfg)
@@ -91,20 +87,19 @@ pub fn load_or_init(conn: &Connection) -> AppResult<AppConfig> {
     }
 }
 
-pub fn save(conn: &Connection, cfg: &AppConfig) -> AppResult<()> {
+pub fn save<C: GenericClient + ?Sized>(conn: &mut C, cfg: &AppConfig) -> AppResult<()> {
     let json = serde_json::to_string(cfg)
         .map_err(|e| AppError::Config(format!("配置序列化失败: {e}")))?;
-    conn.execute(
-        "INSERT INTO app_config (key, value) VALUES (?1, ?2)
-         ON CONFLICT(key) DO UPDATE SET value = excluded.value,
-             updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')",
-        rusqlite::params![CONFIG_KEY, json],
-    )?;
+    let sql = format!(
+        "INSERT INTO app_config (key, value) VALUES ($1, $2)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = {NOW_EXPR}"
+    );
+    conn.execute(&sql, &[&CONFIG_KEY, &json])?;
     Ok(())
 }
 
 /// 合并式更新：把 patch 序列化为 JSON 后逐字段覆盖（前端传 PartialConfig）
-pub fn merge_patch(conn: &Connection, patch: serde_json::Value) -> AppResult<AppConfig> {
+pub fn merge_patch<C: GenericClient + ?Sized>(conn: &mut C, patch: serde_json::Value) -> AppResult<AppConfig> {
     let mut cfg = load_or_init(conn)?;
     let base = serde_json::to_value(&cfg)
         .map_err(|e| AppError::Config(format!("配置序列化失败: {e}")))?;

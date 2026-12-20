@@ -43,8 +43,8 @@ pub fn confirm_borrow(state: State<'_, AppState>) -> AppResult<service::BorrowRe
 #[tauri::command]
 pub fn return_book(state: State<'_, AppState>, raw_code: String) -> AppResult<service::ReturnReceipt> {
     let book_id = {
-        let db = state.bus.db.lock().map_err(|_| AppError::DbBusy)?;
-        let resolved = resolve(&db, &raw_code, None)?;
+        let mut db = state.bus.db.lock().map_err(|_| AppError::DbBusy)?;
+        let resolved = resolve(&mut *db, &raw_code, None)?;
         match resolved {
             crate::ident::resolver::ResolvedSubject::Book { book_id, .. } => book_id,
             crate::ident::resolver::ResolvedSubject::Unknown(_) => return Err(AppError::IdentUnknown),
@@ -97,9 +97,9 @@ pub struct Page<T> {
 
 #[tauri::command]
 pub fn list_books(state: State<'_, AppState>, query: PageQuery) -> AppResult<Page<book::Book>> {
-    let db = state.bus.db.lock().map_err(|_| AppError::DbBusy)?;
+    let mut db = state.bus.db.lock().map_err(|_| AppError::DbBusy)?;
     let (items, total) = book::list(
-        &db,
+        &mut *db,
         query.keyword.as_deref(),
         query.status.as_deref(),
         query.limit(),
@@ -110,23 +110,23 @@ pub fn list_books(state: State<'_, AppState>, query: PageQuery) -> AppResult<Pag
 
 #[tauri::command]
 pub fn get_book(state: State<'_, AppState>, id: i64) -> AppResult<book::Book> {
-    let db = state.bus.db.lock().map_err(|_| AppError::DbBusy)?;
-    book::get(&db, id)
+    let mut db = state.bus.db.lock().map_err(|_| AppError::DbBusy)?;
+    book::get(&mut *db, id)
 }
 
 #[tauri::command]
 pub fn upsert_book(state: State<'_, AppState>, input: book::BookInput) -> AppResult<i64> {
-    let db = state.bus.db.lock().map_err(|_| AppError::DbBusy)?;
-    let id = book::upsert(&db, &input)?;
-    audit::append(&db, "UPSERT_BOOK", Some("BOOK"), Some(id), &serde_json::json!({}))?;
+    let mut db = state.bus.db.lock().map_err(|_| AppError::DbBusy)?;
+    let id = book::upsert(&mut *db, &input)?;
+    audit::append(&mut *db, "UPSERT_BOOK", Some("BOOK"), Some(id), &serde_json::json!({}))?;
     Ok(id)
 }
 
 #[tauri::command]
 pub fn list_borrowers(state: State<'_, AppState>, query: PageQuery) -> AppResult<Page<borrower::Borrower>> {
-    let db = state.bus.db.lock().map_err(|_| AppError::DbBusy)?;
+    let mut db = state.bus.db.lock().map_err(|_| AppError::DbBusy)?;
     let (items, total) = borrower::list(
-        &db,
+        &mut *db,
         query.keyword.as_deref(),
         query.status.as_deref(),
         query.limit(),
@@ -137,17 +137,17 @@ pub fn list_borrowers(state: State<'_, AppState>, query: PageQuery) -> AppResult
 
 #[tauri::command]
 pub fn upsert_borrower(state: State<'_, AppState>, input: borrower::BorrowerInput) -> AppResult<i64> {
-    let db = state.bus.db.lock().map_err(|_| AppError::DbBusy)?;
-    let id = borrower::upsert(&db, &input)?;
-    audit::append(&db, "UPSERT_BORROWER", Some("BORROWER"), Some(id), &serde_json::json!({}))?;
+    let mut db = state.bus.db.lock().map_err(|_| AppError::DbBusy)?;
+    let id = borrower::upsert(&mut *db, &input)?;
+    audit::append(&mut *db, "UPSERT_BORROWER", Some("BORROWER"), Some(id), &serde_json::json!({}))?;
     Ok(id)
 }
 
 #[tauri::command]
 pub fn list_loans(state: State<'_, AppState>, query: PageQuery) -> AppResult<Page<loan::Loan>> {
-    let db = state.bus.db.lock().map_err(|_| AppError::DbBusy)?;
+    let mut db = state.bus.db.lock().map_err(|_| AppError::DbBusy)?;
     let (items, total) = loan::list(
-        &db,
+        &mut *db,
         query.status.as_deref(),
         query.borrower_id,
         query.only_overdue.unwrap_or(false),
@@ -159,8 +159,8 @@ pub fn list_loans(state: State<'_, AppState>, query: PageQuery) -> AppResult<Pag
 
 #[tauri::command]
 pub fn list_overdue(state: State<'_, AppState>, query: PageQuery) -> AppResult<Page<loan::Loan>> {
-    let db = state.bus.db.lock().map_err(|_| AppError::DbBusy)?;
-    let (items, total) = loan::list(&db, None, query.borrower_id, true, query.limit(), query.offset())?;
+    let mut db = state.bus.db.lock().map_err(|_| AppError::DbBusy)?;
+    let (items, total) = loan::list(&mut *db, None, query.borrower_id, true, query.limit(), query.offset())?;
     Ok(Page { items, total })
 }
 
@@ -170,8 +170,8 @@ pub fn list_identifiers(
     entity_type: String,
     entity_id: i64,
 ) -> AppResult<Vec<identifier::Identifier>> {
-    let db = state.bus.db.lock().map_err(|_| AppError::DbBusy)?;
-    identifier::list_for_entity(&db, &entity_type, entity_id)
+    let mut db = state.bus.db.lock().map_err(|_| AppError::DbBusy)?;
+    identifier::list_for_entity(&mut *db, &entity_type, entity_id)
 }
 
 #[tauri::command]
@@ -184,11 +184,11 @@ pub fn bind_identifier(
     is_primary: bool,
 ) -> AppResult<()> {
     let mut db = state.bus.db.lock().map_err(|_| AppError::DbBusy)?;
-    let tx = db.transaction()?;
-    identifier::ensure_entity_exists(&tx, &entity_type, entity_id)?;
-    identifier::bind(&tx, &code, &code_type, &entity_type, entity_id, is_primary)?;
+    let mut tx = db.transaction()?;
+    identifier::ensure_entity_exists(&mut tx, &entity_type, entity_id)?;
+    identifier::bind(&mut tx, &code, &code_type, &entity_type, entity_id, is_primary)?;
     audit::append(
-        &tx,
+        &mut tx,
         "BIND_IDENTIFIER",
         Some(&entity_type),
         Some(entity_id),
@@ -229,12 +229,12 @@ pub fn import_csv(state: State<'_, AppState>, kind: String, content: String) -> 
                     Err(_) => errors.push(format!("第 {} 行 entity_id 非数字", i + 1)),
                 }
             }
-            let (n, errs) = identifier::import_nfc_bindings(&db, &rows)?;
+            let (n, errs) = identifier::import_nfc_bindings(&mut db, &rows)?;
             ok = n;
             errors.extend(errs);
         }
         "book" => {
-            let tx = db.transaction()?;
+            let mut tx = db.transaction()?;
             for (i, line) in content.lines().enumerate() {
                 let line = line.trim();
                 if line.is_empty() || i == 0 && line.to_lowercase().starts_with("title") {
@@ -245,7 +245,7 @@ pub fn import_csv(state: State<'_, AppState>, kind: String, content: String) -> 
                     errors.push(format!("第 {} 行标题为空", i + 1));
                     continue;
                 }
-                match book::upsert(&tx, &book::BookInput {
+                match book::upsert(&mut tx, &book::BookInput {
                     title: cols[0].trim().into(),
                     isbn: cols.get(1).map(|s| s.trim().to_string()).filter(|s| !s.is_empty()),
                     author: cols.get(2).map(|s| s.trim().to_string()).filter(|s| !s.is_empty()),
@@ -258,7 +258,7 @@ pub fn import_csv(state: State<'_, AppState>, kind: String, content: String) -> 
             tx.commit()?;
         }
         "borrower" => {
-            let tx = db.transaction()?;
+            let mut tx = db.transaction()?;
             for (i, line) in content.lines().enumerate() {
                 let line = line.trim();
                 if line.is_empty() || i == 0 && line.to_lowercase().starts_with("name") {
@@ -269,7 +269,7 @@ pub fn import_csv(state: State<'_, AppState>, kind: String, content: String) -> 
                     errors.push(format!("第 {} 行姓名为空", i + 1));
                     continue;
                 }
-                match borrower::upsert(&tx, &borrower::BorrowerInput {
+                match borrower::upsert(&mut tx, &borrower::BorrowerInput {
                     name: cols[0].trim().into(),
                     class_name: cols.get(1).map(|s| s.trim().to_string()).filter(|s| !s.is_empty()),
                     grade: cols.get(2).map(|s| s.trim().to_string()).filter(|s| !s.is_empty()),
@@ -310,8 +310,8 @@ pub fn update_app_config(
 
 #[tauri::command]
 pub fn list_audit(state: State<'_, AppState>, limit: Option<i64>) -> AppResult<Vec<audit::AuditLog>> {
-    let db = state.bus.db.lock().map_err(|_| AppError::DbBusy)?;
-    audit::list(&db, limit.unwrap_or(100).clamp(1, 1000))
+    let mut db = state.bus.db.lock().map_err(|_| AppError::DbBusy)?;
+    audit::list(&mut *db, limit.unwrap_or(100).clamp(1, 1000))
 }
 
 #[tauri::command]

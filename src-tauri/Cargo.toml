@@ -25,7 +25,8 @@ tauri = { version = "2", features = [] }
 tauri-plugin-log = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-rusqlite = { version = "0.32", features = ["bundled"] }
+# 同步 PostgreSQL 客户端（内部封装 tokio runtime，保持命令层同步签名）
+postgres = { version = "0.19", features = ["with-chrono-0_4", "with-serde_json-1"] }
 chrono = { version = "0.4", features = ["serde"] }
 uuid = { version = "1", features = ["v4"] }
 thiserror = "2"

@@ -4,10 +4,14 @@
 pub mod app_state;
 pub mod backup;
 pub mod config;
+pub mod db;
 pub mod error;
 pub mod ident;
 pub mod loan;
 pub mod repo;
+
+#[cfg(test)]
+pub mod test_support;
 
 use app_state::AppState;
 use tauri::Manager;
